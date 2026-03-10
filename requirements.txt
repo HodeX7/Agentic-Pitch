@@ -1,0 +1,12 @@
+langgraph>=0.2.0
+langchain>=0.3.0
+langchain-openai>=0.2.0
+langchain-community>=0.3.0
+langchain-tavily>=0.1.0
+ddgs>=9.11.2
+python-dotenv>=1.0.0
+numexpr>=2.8.0
+langchain-google-genai
+google-generativeai
+langchain-groq
+langchain-nvidia-ai-endpoints

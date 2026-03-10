@@ -1,0 +1,28 @@
+"""
+state.py
+--------
+Defines the shared state schema that flows through every node in the graph.
+
+LangGraph's `add_messages` reducer means that when multiple nodes append to
+`messages`, the lists are merged (not overwritten), which is exactly what we
+want for a conversational agent.
+"""
+
+from typing import Annotated
+from langgraph.graph.message import add_messages
+from typing_extensions import TypedDict
+
+
+class AgentState(TypedDict):
+    """
+    The single source of truth passed between every node in the StateGraph.
+
+    Fields
+    ------
+    messages:
+        The full conversation history as a list of LangChain BaseMessages.
+        `add_messages` is a LangGraph reducer that appends new messages
+        instead of replacing the existing list — critical for multi-turn chats.
+    """
+
+    messages: Annotated[list, add_messages]

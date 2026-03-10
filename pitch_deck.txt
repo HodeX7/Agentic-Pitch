@@ -1,0 +1,72 @@
+PITCH DECK — CLEARPATH AI
+"Making supply chain transparency radically simple for mid-market manufacturers"
+
+──────────────────────────────────────────
+PROBLEM
+──────────────────────────────────────────
+Mid-market manufacturers (50–500 employees) lose an average of $2.1M/year due to:
+  • Opaque supplier networks — 63% can't see beyond Tier 1 suppliers
+  • Manual compliance tracking — 4.7 FTE days/month spent on audits
+  • Late disruption response — average 11-day lag between disruption event and corrective action
+
+These companies are too small for enterprise solutions (SAP, Oracle) and too complex for
+simple inventory tools.
+
+──────────────────────────────────────────
+SOLUTION
+──────────────────────────────────────────
+ClearPath AI: An AI-native supply chain intelligence platform that:
+  1. Auto-maps Tier 1–4 supplier networks using public + proprietary data
+  2. Generates real-time risk scores for each supplier node
+  3. Sends proactive alerts 48–72 hours before predicted disruptions
+  4. One-click compliance report generation (ISO 28000, CTPAT)
+
+──────────────────────────────────────────
+MARKET
+──────────────────────────────────────────
+TAM (Total Addressable Market): $42B — Global Supply Chain Management Software
+SAM (Serviceable Addressable Market): $8.5B — Mid-market SCM in North America
+SOM (Serviceable Obtainable Market): $340M — Target segment: discrete manufacturers
+
+──────────────────────────────────────────
+TRACTION
+──────────────────────────────────────────
+  • 12 paying customers (avg contract: $48,000 ARR)
+  • $576,000 ARR (launched 8 months ago)
+  • NPS: 72 (industry avg: 31)
+  • 3 LOIs from Fortune 500 companies (upmarket expansion)
+  • MoM Revenue Growth: 18%
+
+──────────────────────────────────────────
+BUSINESS MODEL
+──────────────────────────────────────────
+SaaS subscription:
+  • Starter: $2,500/mo (up to 50 suppliers tracked)
+  • Growth: $5,000/mo (up to 200 suppliers)
+  • Enterprise: Custom pricing
+
+Gross Margins: 78%
+Payback Period: 7 months
+LTV:CAC Ratio: 4.2x
+
+──────────────────────────────────────────
+TEAM
+──────────────────────────────────────────
+  • CEO: Sarah Chen — ex-Head of Supply Chain Engineering @ Amazon Logistics (8 yrs)
+  • CTO: Marcus Webb — ex-Principal Engineer @ Palantir, MIT PhD (supply chain optimization)
+  • VP Sales: Raj Patel — scaled two B2B SaaS companies from $0 to $20M ARR
+
+Advisors: Former CPO @ Flexport, VP Procurement @ GE
+
+──────────────────────────────────────────
+THE ASK
+──────────────────────────────────────────
+Raising: $4.5M Seed Round
+Use of Funds:
+  • 45% — Engineering (hire 6 engineers to build Tier 3/4 mapping module)
+  • 30% — Sales & Marketing (SDR team + conference presence)
+  • 15% — Data partnerships (commodity price feeds, shipping data)
+  • 10% — G&A
+
+Target close: Q2 2026
+Lead investor committed: $2M (term sheet signed)
