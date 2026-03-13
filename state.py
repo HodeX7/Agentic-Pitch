@@ -13,6 +13,13 @@ from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
 
+def merge_reports(left: dict, right: dict) -> dict:
+    """Combines reports from parallel workers."""
+    new_reports = left.copy() if left else {}
+    if right:
+        new_reports.update(right)
+    return new_reports
+
 class AgentState(TypedDict):
     """
     The single source of truth passed between every node in the StateGraph.
@@ -26,3 +33,7 @@ class AgentState(TypedDict):
     """
 
     messages: Annotated[list, add_messages]
+    next: str
+    active_specialist: str
+    specialists_needed: list
+    shared_reports: Annotated[dict, merge_reports]

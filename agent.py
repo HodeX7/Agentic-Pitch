@@ -1,106 +1,158 @@
-"""
-agent.py
---------
-Single-agent LangGraph system with 3 tools:
-1. web_search (DuckDuckGo via ddgs)
-2. calculator (Math evaluator)
-3. read_file (Text file reader)
-
-Powered by: Mistral Large 3 (675B) via NVIDIA NIM.
-"""
-
 import os
-from typing import Literal
+import sqlite3
+from typing import Literal, Annotated
 from dotenv import load_dotenv
 
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
 from langgraph.graph import StateGraph, START, END
-from langgraph.prebuilt import ToolNode
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 # Local imports
 from state import AgentState
-from tools import ALL_TOOLS
+from langchain_core.tools import tool
+from langgraph.prebuilt import ToolNode
 
 load_dotenv()
 
 # ---------------------------------------------------------------------------
-# 1. Configuration & LLM Setup
+# 1. Configuration & Tools
 # ---------------------------------------------------------------------------
-def get_model():
+@tool
+def technical_tool(query: str) -> str:
+    """A dummy tool for technical queries."""
+    return f"Tech Tool Result: React Hooks are great for {query}."
+
+@tool
+def business_tool(query: str) -> str:
+    """A dummy tool for business queries."""
+    return f"Business Tool Result: Market size for {query} is '$100B'."
+
+TECH_TOOLS = [technical_tool]
+BIZ_TOOLS = [business_tool]
+
+def get_model(tools=None):
     api_key = os.getenv("NVIDIA_API_KEY")
     if not api_key:
         raise ValueError("NVIDIA_API_KEY not found in .env")
     
-    # Using Mistral Large 3 (675B) - One of the largest available models!
-    return ChatNVIDIA(
-        model="mistralai/mistral-large-3-675b-instruct-2512",
+    # Llama 3.1 405B handles complex loops much better than Mistral
+    model = ChatNVIDIA(
+        model="meta/llama-3.1-405b-instruct",
         nvidia_api_key=api_key,
-        temperature=0.15,
-        max_tokens=2048
-    ).bind_tools(ALL_TOOLS)
+        temperature=0.1
+    )
+    if tools:
+        return model.bind_tools(tools)
+    return model
 
-LLM_WITH_TOOLS = get_model()
+# Global instances
+LLM = get_model()
+LLM_TECH = get_model(TECH_TOOLS)
+LLM_BIZ = get_model(BIZ_TOOLS)
 
 # ---------------------------------------------------------------------------
 # 2. Node Definitions
 # ---------------------------------------------------------------------------
 
-def assistant_node(state: AgentState):
-    """
-    The Brain: Analyzes the conversation and decides whether to use a tool 
-    or answer directly.
-    """
+def orchestrator(state: AgentState):
+    """The CEO: Identifies ALL required specialists for parallel work."""
+    history_len = len(state.get("messages", []))
+    print(f"--- [DEBUG] Orchestrator loading history: {history_len} messages ---")
+    
     system_prompt = (
-        "You are a helpful AI assistant with access to tools. "
-        "Use 'web_search' for news/market data, 'calculator' for math, "
-        "and 'read_file' to examine documents like pitch decks. "
-        "If you use a tool, wait for the result before giving your final answer."
+        "You are an Orchestrator. Decide which specialists are needed for the user request. "
+        "Options: 'specialist_a' (Tech), 'specialist_b' (Business). "
+        "You can pick one, both, or neither (FINISH). Respond with the specialist name(s)."
     )
     
     messages = [SystemMessage(content=system_prompt)] + state["messages"]
-    response = LLM_WITH_TOOLS.invoke(messages)
+    response = LLM.invoke(messages)
+    content = response.content.upper()
     
-    # We return the new message as a list because AgentState's 'messages' 
-    # key uses the add_messages reducer.
-    return {"messages": [response]}
-
-# ---------------------------------------------------------------------------
-# 3. Routing Logic
-# ---------------------------------------------------------------------------
-
-def router(state: AgentState) -> Literal["tools", "__end__"]:
-    """
-    Decision Point: If the last message contains tool_calls, go to the tools node.
-    Otherwise, we are finished.
-    """
-    last_message = state["messages"][-1]
+    needed = []
+    if "SPECIALIST_A" in content or "SPECIALIST A" in content: needed.append("specialist_a")
+    if "SPECIALIST_B" in content or "SPECIALIST B" in content: needed.append("specialist_b")
     
-    if hasattr(last_message, "tool_calls") and last_message.tool_calls:
-        return "tools"
+    print(f"--- [ORCHESTRATOR] Parallel Task List: {needed if needed else 'FINISH'} ---")
     
-    return "__end__"
+    return {"specialists_needed": needed, "next": "parallel_work" if needed else END}
+
+def specialist_a(state: AgentState):
+    """Parallel Tech Worker."""
+    history_len = len(state.get("messages", []))
+    print(f"--- [DEBUG] Specialist A loading history: {history_len} messages ---")
+    
+    system_prompt = "You are a Tech Specialist. Provide a technical report."
+    messages = [SystemMessage(content=system_prompt)] + state["messages"]
+    response = LLM_TECH.invoke(messages)
+    # Write to reports dict instead of messages list
+    reports = state.get("shared_reports", {})
+    reports["tech"] = response.content
+    return {"shared_reports": reports}
+
+def specialist_b(state: AgentState):
+    """Parallel Business Worker."""
+    print("--- [NODE] Specialist B (Business) working ---")
+    system_prompt = "You are a Business Specialist. Provide a business report."
+    messages = [SystemMessage(content=system_prompt)] + state["messages"]
+    response = LLM_BIZ.invoke(messages)
+    # Write to reports dict instead of messages list
+    reports = state.get("shared_reports", {})
+    reports["biz"] = response.content
+    return {"shared_reports": reports}
+
+def synthesizer(state: AgentState):
+    """The Closer: Merges the shared_reports into a final answer."""
+    print("--- [NODE] Synthesizer merging results ---")
+    reports = state.get("shared_reports", {})
+    combined_context = "\n\n".join([f"REPORT ({k}): {v}" for k, v in reports.items()])
+    
+    system_prompt = (
+        "Combine the following specialist reports into one unified final answer for the user:\n\n"
+        f"{combined_context}"
+    )
+    # The synthesizer only needs to see the original question + the reports
+    user_msg = [m for m in state["messages"] if isinstance(m, HumanMessage)][-1]
+    messages = [SystemMessage(content=system_prompt), user_msg]
+    response = LLM.invoke(messages)
+    return {"messages": [response], "shared_reports": {}} # Clear reports for next turn
+
+def parallel_router(state: AgentState):
+    """Returns a list of nodes to run in parallel."""
+    return state["specialists_needed"]
 
 # ---------------------------------------------------------------------------
-# 4. Graph Construction
+# 4. Graph Construction (Parallel Orchestration)
 # ---------------------------------------------------------------------------
 
-# Initialize the graph with our shared state schema
+conn = sqlite3.connect("checkpoints.sqlite", check_same_thread=False)
+memory = SqliteSaver(conn)
+
 workflow = StateGraph(AgentState)
 
-# Add our two primary nodes
-workflow.add_node("assistant", assistant_node)
-workflow.add_node("tools", ToolNode(ALL_TOOLS))
+# Nodes
+workflow.add_node("orchestrator", orchestrator)
+workflow.add_node("specialist_a", specialist_a)
+workflow.add_node("specialist_b", specialist_b)
+workflow.add_node("synthesizer", synthesizer)
 
-# Define the flow
-workflow.add_edge(START, "assistant")
+# Parallel Fan-out
+workflow.add_edge(START, "orchestrator")
 
-# After the assistant speaks, ask the router where to go next
-workflow.add_conditional_edges("assistant", router)
+workflow.add_conditional_edges(
+    "orchestrator",
+    parallel_router,
+    {
+        "specialist_a": "specialist_a",
+        "specialist_b": "specialist_b",
+        END: END
+    }
+)
 
-# After tools run, we MUST go back to the assistant so it can read the tool 
-# output and give a final response.
-workflow.add_edge("tools", "assistant")
+# Parallel Fan-in (Wait for all to finish, then Synthesize)
+workflow.add_edge("specialist_a", "synthesizer")
+workflow.add_edge("specialist_b", "synthesizer")
+workflow.add_edge("synthesizer", END)
 
-# Compile the graph into a runnable application
-app = workflow.compile()
+app = workflow.compile(checkpointer=memory)

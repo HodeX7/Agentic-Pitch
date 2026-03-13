@@ -5,4 +5,8 @@ __pycache__/
 venv/
 *.egg-info/
 .DS_Store
+# SQLite persistence files — contain conversation history, never commit
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
 # pitch_deck.txt removed - including as sample data
