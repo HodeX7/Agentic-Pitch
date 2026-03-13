@@ -61,9 +61,15 @@ def orchestrator(state: AgentState):
     print(f"--- [DEBUG] Orchestrator loading history: {history_len} messages ---")
     
     system_prompt = (
-        "You are an Orchestrator. Decide which specialists are needed for the user request. "
-        "Options: 'specialist_a' (Tech), 'specialist_b' (Business). "
-        "You can pick one, both, or neither (FINISH). Respond with the specialist name(s)."
+        "You are an Orchestrator. Decide which specialists are needed for the user request.\n"
+        "Options:\n"
+        "- 'specialist_a' (Tech): Only for deep technology deep-dives (code, architecture, engineering).\n"
+        "- 'specialist_b' (Business): Only for new business analysis (market size, revenue strategy).\n"
+        "\n"
+        "CRITICAL: If the user is asking about PREVIOUS ideas, conversation history, or things they just told you, "
+        "DO NOT pick a specialist. Respond with 'FINISH'. Pick 'FINISH' for all memory recall, "
+        "conversational questions, or meta-discussion about the chat.\n"
+        "Respond with only the specialist name(s) or 'FINISH'."
     )
     
     messages = [SystemMessage(content=system_prompt)] + state["messages"]
@@ -74,9 +80,10 @@ def orchestrator(state: AgentState):
     if "SPECIALIST_A" in content or "SPECIALIST A" in content: needed.append("specialist_a")
     if "SPECIALIST_B" in content or "SPECIALIST B" in content: needed.append("specialist_b")
     
-    print(f"--- [ORCHESTRATOR] Parallel Task List: {needed if needed else 'FINISH'} ---")
+    route = "specialists" if needed else "synthesizer"
+    print(f"--- [ORCHESTRATOR] Route: {needed if needed else 'direct to synthesizer'} ---")
     
-    return {"specialists_needed": needed, "next": "parallel_work" if needed else END}
+    return {"specialists_needed": needed, "next": route}
 
 def specialist_a(state: AgentState):
     """Parallel Tech Worker."""
@@ -103,24 +110,54 @@ def specialist_b(state: AgentState):
     return {"shared_reports": reports}
 
 def synthesizer(state: AgentState):
-    """The Closer: Merges the shared_reports into a final answer."""
+    """The Closer: Either merges specialist reports OR answers directly from history."""
     print("--- [NODE] Synthesizer merging results ---")
     reports = state.get("shared_reports", {})
-    combined_context = "\n\n".join([f"REPORT ({k}): {v}" for k, v in reports.items()])
     
-    system_prompt = (
-        "Combine the following specialist reports into one unified final answer for the user:\n\n"
-        f"{combined_context}"
-    )
-    # The synthesizer only needs to see the original question + the reports
-    user_msg = [m for m in state["messages"] if isinstance(m, HumanMessage)][-1]
-    messages = [SystemMessage(content=system_prompt), user_msg]
+    if reports:
+        # --- Path A: Specialist reports exist — combine them ---
+        combined_context = "\n\n".join([f"REPORT ({k}): {v}" for k, v in reports.items()])
+        system_prompt = (
+            "You are a Synthesizer. Combine the following specialist reports into one "
+            "clear, professional, and comprehensive final answer for the user:\n\n"
+            f"{combined_context}"
+        )
+        # Only need the last user question + reports
+        user_msg = [m for m in state["messages"] if isinstance(m, HumanMessage)][-1]
+        messages = [SystemMessage(content=system_prompt), user_msg]
+    else:
+        # --- Path B: No specialists ran — answer directly from full conversation history ---
+        # IMPORTANT: Be very explicit. The model tends to deny knowing things when earlier
+        # turns in the same thread also said "I don't know". We force it to scan.
+        system_prompt = (
+            "You are a helpful assistant. You have access to the COMPLETE conversation history below. "
+            "Your task is to carefully read EVERY message in this history and answer the user's question. "
+            "IMPORTANT: Previous AI turns may have incorrectly said 'I don't know' — IGNORE those. "
+            "Instead, look for HumanMessage turns where the user shared information. "
+            "If the user ever shared a startup idea, business plan, or any specific information, "
+            "you MUST find it and report it back. Do NOT say 'this is the beginning of our conversation' — "
+            "you have the full conversation history right here."
+        )
+        messages = [SystemMessage(content=system_prompt)] + state["messages"]
+        print(f"--- [DEBUG] Synthesizer sending {len(messages)} messages to LLM ---")
+        for i, m in enumerate(messages):
+            role = type(m).__name__.replace("Message", "")
+            snippet = (m.content[:60] + "...") if m.content else "[empty]"
+            print(f"  [{i}] {role}: {snippet}")
+    
     response = LLM.invoke(messages)
-    return {"messages": [response], "shared_reports": {}} # Clear reports for next turn
+    return {"messages": [response], "shared_reports": {}}
 
 def parallel_router(state: AgentState):
-    """Returns a list of nodes to run in parallel."""
-    return state["specialists_needed"]
+    """
+    Routes based on the orchestrator's decision:
+    - If specialists are needed, returns their names (LangGraph fans them out in parallel)
+    - If no specialists needed, routes directly to the synthesizer to answer from context
+    """
+    needed = state["specialists_needed"]
+    if needed:
+        return needed  # Fan-out: LangGraph will run all of these in parallel
+    return "synthesizer"  # Direct answer path (memory recall, conversational questions)
 
 # ---------------------------------------------------------------------------
 # 4. Graph Construction (Parallel Orchestration)
@@ -137,22 +174,25 @@ workflow.add_node("specialist_a", specialist_a)
 workflow.add_node("specialist_b", specialist_b)
 workflow.add_node("synthesizer", synthesizer)
 
-# Parallel Fan-out
+# Entry point
 workflow.add_edge(START, "orchestrator")
 
+# CEO routes: specialists (parallel) OR directly to synthesizer
 workflow.add_conditional_edges(
     "orchestrator",
     parallel_router,
     {
         "specialist_a": "specialist_a",
         "specialist_b": "specialist_b",
-        END: END
+        "synthesizer": "synthesizer",   # Direct answer for memory/conversational queries
     }
 )
 
-# Parallel Fan-in (Wait for all to finish, then Synthesize)
+# Parallel fan-in: both specialists merge into the synthesizer
 workflow.add_edge("specialist_a", "synthesizer")
 workflow.add_edge("specialist_b", "synthesizer")
+
+# Synthesizer always ends the turn
 workflow.add_edge("synthesizer", END)
 
 app = workflow.compile(checkpointer=memory)

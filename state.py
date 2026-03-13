@@ -14,10 +14,14 @@ from typing_extensions import TypedDict
 
 
 def merge_reports(left: dict, right: dict) -> dict:
-    """Combines reports from parallel workers."""
+    """Combines reports from parallel workers. If right is empty list/dict, clear."""
+    if right is None:
+        return left
+    if not right: # Handles {} to clear reports
+        return {}
+    
     new_reports = left.copy() if left else {}
-    if right:
-        new_reports.update(right)
+    new_reports.update(right)
     return new_reports
 
 class AgentState(TypedDict):
